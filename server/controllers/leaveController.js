@@ -1,109 +1,194 @@
-import Employee from "../models/Employee.js"
-import LeaveApplication from "../models/leaveApplication.js";
+import { inngest } from "../inngest/index.js";
+import Employee from "../models/Employee.js";
+// Casse exacte du fichier (sensible à la casse sous Linux) : LeaveApplication.js
+import LeaveApplication from "../models/LeaveApplication.js";
+// Adapter le chemin si votre fichier de formatage est ailleurs.
+import { formatDateCourte, getDebutJournee, normaliserJour } from "../utils/formatDate.js";
 
+// ---------------------------------------------------------------------------
+// Valeurs autorisées : lues directement dans le modèle pour rester synchronisées
+// avec les enums ["MALADIE","EXCEPTIONNEL","ANNUEL"] et ["EN ATTENTE","APPROUVÉ","REJETÉ"].
+// ---------------------------------------------------------------------------
+const TYPES_CONGE = LeaveApplication.schema.path("type").enumValues;
+const STATUTS_CONGE = LeaveApplication.schema.path("status").enumValues;
+const STATUT_INITIAL = "EN ATTENTE";
+
+// ---------------------------------------------------------------------------
+// Fonctions utilitaires internes
+// ---------------------------------------------------------------------------
+
+/** Vrai si l'utilisateur de la session est administrateur. */
+const estAdmin = (session) => session?.role === "ADMIN";
+
+/** Vrai si la chaîne est un ObjectId MongoDB valide (24 caractères hexadécimaux). */
+const estIdValide = (id) => typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
+
+/** Ajoute les dates formatées (français) en conservant les champs bruts. */
+const enrichirConge = (conge) => ({
+    ...conge,
+    startDateFormatee: formatDateCourte(conge.startDate),
+    endDateFormatee: formatDateCourte(conge.endDate),
+});
+
+// ---------------------------------------------------------------------------
 // Demande de congé
 // POST /api/leaves
+// ---------------------------------------------------------------------------
 export const createLeave = async (req, res) => {
     try {
-        const session = req.session;   
-        const employee = await Employee.findOne({ userId: session.userId });
+        const session = req.session;
+        if (!session?.userId) return res.status(401).json({ error: "Non authentifié" });
 
+        const employee = await Employee.findOne({ userId: session.userId }).select("_id isDeleted employmentStatus").lean();
         if (!employee) return res.status(404).json({ error: "Employé introuvable" });
 
-        if (employee.isDeleted) {
-            return res.status(403).json({ error: "Votre compte est désactivé. Vous ne pouvez pas demander de congé." })
+        // Compte supprimé ou salarié INACTIF : même règle que pour le pointage.
+        if (employee.isDeleted || employee.employmentStatus === "INACTIVE") {
+            return res.status(403).json({ error: "Votre compte est désactivé. Vous ne pouvez pas demander de congé." });
         }
 
-        const { type, startDate, endDate, reason } = req.body;
+        const { type, startDate, endDate, reason } = req.body ?? {};
+        const motif = typeof reason === "string" ? reason.trim() : "";
 
-        if (!type || !startDate || !endDate || !reason) {
+        if (!type || !startDate || !endDate || !motif) {
             return res.status(400).json({ error: "Champs manquants" });
         }
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        if (!TYPES_CONGE.includes(type)) {
+            return res.status(400).json({ error: `Type de congé invalide (valeurs acceptées : ${TYPES_CONGE.join(", ")})` });
+        }
 
-        if (new Date(startDate) < today || new Date(endDate) <= today) {
+        // Dates normalisées en jours calendaires ; une date invalide est rejetée ici (400)
+        // au lieu de provoquer une erreur Mongoose (500).
+        const debut = normaliserJour(startDate);
+        const fin = normaliserJour(endDate);
+        if (!debut || !fin) {
+            return res.status(400).json({ error: "Date invalide (format attendu : AAAA-MM-JJ)" });
+        }
+
+        // Jour courant dans le fuseau métier (et non celui du serveur).
+        const aujourdhui = getDebutJournee(new Date());
+
+        // Règle conservée à l'identique de votre code initial :
+        // début >= aujourd'hui, et fin STRICTEMENT après aujourd'hui.
+        if (debut < aujourdhui || fin <= aujourdhui) {
             return res.status(400).json({ error: "Les dates de départ doivent être postérieures à la date du jour" });
         }
 
-        if (new Date(endDate) < new Date(startDate)) {
+        if (fin < debut) {
             return res.status(400).json({ error: "La date de fin ne peut pas être antérieure à la date de début" });
         }
 
         const leave = await LeaveApplication.create({
             employeeId: employee._id,
             type,
-            startDate: new Date(startDate),
-            endDate: new Date(endDate),
-            reason,
-            status: "EN ATTENTE",
-        })
+            startDate: debut,
+            endDate: fin,
+            reason: motif,
+            status: STATUT_INITIAL,
+        });
+
+        // Un échec d'Inngest ne doit pas faire échouer une demande déjà enregistrée.
+        try {
+            await inngest.send({
+                name: "leave/pending",
+                data: { leaveApplicationId: leave._id.toString() },
+            });
+        } catch (inngestError) {
+            console.error("Erreur Inngest (demande de congé conservée) :", inngestError);
+        }
 
         return res.json({ success: true, data: leave });
-
     } catch (error) {
-        return res.status(500).json({ error: "Échec" })
+        if (error?.name === "ValidationError") {
+            return res.status(400).json({ error: "Données de congé invalides" });
+        }
+        console.error("Erreur création congé :", error);
+        return res.status(500).json({ error: "Échec" });
     }
-}
+};
 
-// Get leaves
+// ---------------------------------------------------------------------------
+// Liste des congés
 // GET /api/leaves
+// Admin : tous les congés (filtre optionnel ?status=)
+// Employé : uniquement ses propres congés
+// ---------------------------------------------------------------------------
 export const getLeaves = async (req, res) => {
     try {
         const session = req.session;
-        const isAdmin = session.role === "ADMIN";
+        if (!session?.userId) return res.status(401).json({ error: "Non authentifié" });
 
-        if (isAdmin) {
+        if (estAdmin(session)) {
             const { status } = req.query;
+
+            // Valide aussi le type : bloque ?status[$ne]=... (injection d'opérateur Mongo).
+            if (status !== undefined && !STATUTS_CONGE.includes(status)) {
+                return res.status(400).json({ error: "Statut invalide" });
+            }
             const where = status ? { status } : {};
 
-            const leaves = await LeaveApplication.find(where).populate("employeeId").sort({ createdAt: -1 });
+            const leaves = await LeaveApplication.find(where)
+                .populate("employeeId")
+                .sort({ createdAt: -1 })
+                .lean();
 
-            const data = leaves.map((l) => {
-                const obj = l.toObject();
-                return {
-                    ...obj,
-                    id: obj._id.toString(),
-                    employee: obj.employeeId?._id?.toString(),
-                }
-            })
+            const data = leaves.map((l) => ({
+                ...enrichirConge(l),
+                id: l._id.toString(),
+                employee: l.employeeId?._id?.toString(),
+            }));
             return res.json({ data });
-        } else {
-            const employee = await Employee.findOne({
-                userId: session.userId,
-            }).lean();
-
-            if (!employee) return res.status(404).json({ error: "Introuvable" });
-
-            const leaves = await LeaveApplication.find({
-                employeeId: employee._id
-            }).sort({ createdAt: -1 });
-
-            return res.json({
-                data: leaves,
-                employee: { ...employee, id: employee._id.toString() }
-            })
         }
-    } catch (error) {
-        return res.status(500).json({ error: "Échec" })
-    }
-}
 
-// Update leave status
-// PATCH /api/leaves
+        const employee = await Employee.findOne({ userId: session.userId }).lean();
+        if (!employee) return res.status(404).json({ error: "Introuvable" });
+
+        const leaves = await LeaveApplication.find({ employeeId: employee._id })
+            .sort({ createdAt: -1 })
+            .lean();
+
+        return res.json({
+            data: leaves.map(enrichirConge),
+            employee: { ...employee, id: employee._id.toString() },
+        });
+    } catch (error) {
+        console.error("Erreur lecture congés :", error);
+        return res.status(500).json({ error: "Échec" });
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Mise à jour du statut d'un congé (réservé aux administrateurs)
+// PATCH /api/leaves/:id
+// ---------------------------------------------------------------------------
 export const updateLeaveStatus = async (req, res) => {
     try {
-        const { status } = req.body;
+        const session = req.session;
+        if (!session?.userId) return res.status(401).json({ error: "Non authentifié" });
+        if (!estAdmin(session)) return res.status(403).json({ error: "Accès réservé aux administrateurs" });
 
-        if (!["EN ATTENTE", "APPROUVÉ", "REJETÉ"].includes(status)) {
-            return res.status(400).json({ error: "Invalid status" });
+        const { status } = req.body ?? {};
+        if (!STATUTS_CONGE.includes(status)) {
+            return res.status(400).json({ error: "Statut invalide" });
         }
 
-        const leave = await LeaveApplication.findByIdAndUpdate(req.params.id, { status }, { returnDocument: "after" })
-        
-        return res.json({success: true, data: leave})
+        const { id } = req.params;
+        if (!estIdValide(id)) {
+            return res.status(400).json({ error: "Identifiant de congé invalide" });
+        }
+
+        const leave = await LeaveApplication.findByIdAndUpdate(
+            id,
+            { status },
+            { new: true, runValidators: true }
+        ).lean();
+
+        if (!leave) return res.status(404).json({ error: "Demande de congé introuvable" });
+
+        return res.json({ success: true, data: enrichirConge(leave) });
     } catch (error) {
-        return res.status(500).json({ error: "Échec" })
+        console.error("Erreur mise à jour statut congé :", error);
+        return res.status(500).json({ error: "Échec" });
     }
-}
+};
