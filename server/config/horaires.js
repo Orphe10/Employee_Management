@@ -1,22 +1,25 @@
-// config/horaires.js
-// ---------------------------------------------------------------------------
-// Horaires de travail : SOURCE UNIQUE utilisée par le controller de présences
-// et par les tâches planifiées Inngest. Toutes les heures sont exprimées dans
-// le fuseau métier (FUSEAU_HORAIRE de utils/formatDate.js, Bénin = UTC+1).
-// ---------------------------------------------------------------------------
 import { FUSEAU_HORAIRE, getDebutJournee, getJourSemaineISO } from "../utils/formatDate.js";
 
 export const HORAIRES = {
-    // 08:00 : début officiel de la journée (information ; aucune action automatique).
-    debutJournee: { heures: 8, minutes: 0 },
-    // 08:30 : rappel par email aux salariés qui n'ont pas encore pointé.
-    rappelPointage: { heures: 8, minutes: 30 },
-    // 09:00 : limite d'arrivée. Après cette heure, l'arrivée est en RETARD et
-    // les salariés sans pointage sont signalés comme absents à l'administrateur.
-    limiteArrivee: { heures: 9, minutes: 0 },
-    // Fin de journée : création des enregistrements ABSENT (salariés sans aucun pointage).
-    finJournee: { heures: 18, minutes: 0 },
+    // 06:00 : le bouton « Pointer mon arrivée » devient actif.
+    ouvertureArrivee: { heures: 6, minutes: 0 },
+    // 08:00 : rappel automatique d'arrivée par email (à pointer dans les 30 minutes).
+    rappelArrivee: { heures: 8, minutes: 0 },
+    // 08:30 : avant = PRESENT ; à partir de cette heure = RETARD (statut + popup de retard).
+    // Le pointage d'arrivée reste possible après 08:30 (statut RETARD conservé).
+    heureRetard: { heures: 8, minutes: 30 },
+    // 16:30 : dernière limite du pointage d'arrivée (dernier instant : 16:29:59) ET ouverture du pointage de départ.
+    fermetureArrivee: { heures: 16, minutes: 30 },
+    // 16:30 : rappel automatique de départ par email, et activation du bouton de départ.
+    rappelDepart: { heures: 16, minutes: 30 },
+    // 20:00 : départ automatique pour ceux qui n'ont pas pointé, puis attribution du statut ABSENT
+    // aux employés sans arrivée de la journée. De 20:00 à 05:59, le pointage manuel est refusé.
+    fermeturePointage: { heures: 20, minutes: 0 },
 };
+
+/** "08:30" => "08h30" (affichage dans les messages d'erreur et d'email). */
+export const libelleHeure = ({ heures, minutes }) =>
+    `${String(heures).padStart(2, "0")}h${String(minutes).padStart(2, "0")}`;
 
 // Délai minimal entre l'arrivée et le départ : évite qu'un double appui sur le bouton
 // de pointage ne clôture la journée à 0 heure.

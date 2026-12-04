@@ -1,16 +1,12 @@
 import { DEPARTMENTS } from "../constants/departments.js";
 import Attendance from "../models/Attendance.js";
 import Employee from "../models/Employee.js";
-
 import LeaveApplication from "../models/LeaveApplication.js";
 import Payslip from "../models/Payslip.js";
-
-
 import { formatMontant, getBornesMois, getDebutJournee } from "../utils/formatDate.js";
 import { enrichirPayslip } from "../utils/payslipPresentation.js";
 
-// Statuts comptés comme "présent". ABSENT est exclu : ces enregistrements sont créés
-// automatiquement en fin de journée pour les salariés sans pointage.
+
 const STATUTS_PRESENCE = ["PRESENT", "RETARD"];
 
 // Get dashboard for employee and admin
@@ -29,7 +25,8 @@ export const getDashboard = async (req, res) => {
             const [totalEmployees, todayAttendance, pendingLeaves] = await Promise.all([
                 Employee.countDocuments({ isDeleted: { $ne: true } }),
                 // Égalité exacte sur le jour : utilise l'index unique { employeeId, date }.
-                Attendance.countDocuments({ date: today, status: { $in: STATUTS_PRESENCE } }),
+                // checkIn renseigné : un employé enregistré RETARD à 08:30 sans avoir pointé n'est pas compté présent.
+                Attendance.countDocuments({ date: today, status: { $in: STATUTS_PRESENCE }, checkIn: { $ne: null } }),
                 LeaveApplication.countDocuments({ status: "EN ATTENTE" }),
             ]);
 
@@ -53,6 +50,7 @@ export const getDashboard = async (req, res) => {
                 employeeId: employee._id,
                 date: { $gte: bornesMois.debut, $lt: bornesMois.fin },
                 status: { $in: STATUTS_PRESENCE },
+                checkIn: { $ne: null },
             }),
             LeaveApplication.countDocuments({
                 employeeId: employee._id,
