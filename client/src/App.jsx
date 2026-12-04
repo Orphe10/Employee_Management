@@ -15,11 +15,11 @@ import LoginForm from "./components/LoginForm"
 const App = () => {
   return (
     <>
-          {/* CLÉ 1 : Composant global requis pour afficher les toasts partout dans l'application */}
+      {/* CLÉ 1 : Composant global requis pour afficher les toasts partout dans l'application */}
       <Toaster />
       {/* Route isolée (sans barre latérale/header global) */}
       <Routes>
-         {/* CLÉ 2 : Route parente (Layout Pattern).
+        {/* CLÉ 2 : Route parente (Layout Pattern).
             Toutes les routes enfants partageront la même structure visuelle 
             (ex: Sidebar, Navbar) définie dans Layout via la balise <Outlet /> */}
         <Route path="/login" element={<LoginLanding />} />
@@ -36,7 +36,7 @@ const App = () => {
           <Route path="/settings" element={<Settings />} />
         </Route>
         <Route path="/print/payslips/:id" element={<PrintPayslip />} />
-                {/* CLÉ 4 : Route Fallback ("Catch-all").
+        {/* CLÉ 4 : Route Fallback ("Catch-all").
             Attrape toutes les URLs inexistantes (*) et redirige vers /dashboard.
             'replace' évite d'empiler l'URL invalide dans l'historique du navigateur. */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

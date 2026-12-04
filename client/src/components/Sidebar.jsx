@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { href, Link, useLocation } from "react-router-dom"
-import { dummyProfileData } from "../assets/assets";
-import { CalendarIcon, ChevronRightIcon, DollarSignIcon, FileTextIcon, LayoutGridIcon, LogOutIcon, MenuIcon, SettingsIcon, UserIcon, XIcon } from 'lucide-react'
+import { Link, useLocation } from "react-router-dom"
+import { CalendarIcon, ChevronRightIcon, DollarSignIcon, FileTextIcon, LayoutGridIcon, Loader2, LogOutIcon, MenuIcon, SettingsIcon, UserIcon, XIcon } from 'lucide-react'
+import { useAuth } from "../context/AuthContext";
+import api from "../api/axios";
 
 
 const Sidebar = () => {
@@ -10,42 +11,59 @@ const Sidebar = () => {
     const [userName, setUserName] = useState('')
     const [mobileOpen, setMobileOpen] = useState(false)
 
+    const { user, loading, logout } = useAuth()
+
     useEffect(() => {
-        setUserName(dummyProfileData.firstName + " " + dummyProfileData.lastName)
+        api.get("/profile").then(({ data }) => {
+            if (data.firstName) setUserName(`${data.firstName} ${data.lastName || ""}`.trim());
+        })
     }, [])
-    //Fermer la barre latérale mobile en cas de changement d'itinéraire
+
+ 
     useEffect(() => {
         setMobileOpen(false)
     }, [pathname])
 
-    const role = "" || "EMPLOYEE";
+    // Fermer le panneau déployé avec la touche Échap
+    useEffect(() => {
+        if (!mobileOpen) return
+        const onKey = (e) => { if (e.key === "Escape") setMobileOpen(false) }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [mobileOpen])
+
+    const role = user?.role;
+
     const navItems = [
         { name: "Tableau de bord", href: "/dashboard", icon: LayoutGridIcon },
         role === "ADMIN" ?
-            { name: "Salariés", href: "/employee", icon: UserIcon } :
+            { name: "Employé", href: "/employee", icon: UserIcon } :
             { name: "Présence", href: "/attendance", icon: CalendarIcon },
         { name: "Congé", href: "/leave", icon: FileTextIcon },
         { name: "Bulletins de paie", href: "/payslips", icon: DollarSignIcon },
         { name: "Paramètres", href: "/settings", icon: SettingsIcon },
     ];
+
     const handleLogout = () => {
+        logout()
         window.location.href = "/login";
     }
+
 
     const sidebarContent = (
         <>
             {/* En-tête de marque */}
             <div className="px-5 pt-6 pb-5 border-b border-white/6">
-                <div className="flex item-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <UserIcon className="text-white size-7" />
-                        <div>
-                            <p className="font-semibold text-[13px] text-white tracking-wide ">SG des salariés</p>
-                            <p className="text-[11px] text-slate-500 font-medium">Système de Gestion</p>
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <UserIcon className="text-white size-7 shrink-0" />
+                        <div className="min-w-0">
+                            <p className="font-semibold text-[13px] text-white tracking-wide truncate">SG des employés</p>
+                            <p className="text-[11px] text-slate-500 font-medium truncate">Système de Gestion</p>
                         </div>
                     </div>
                     {/* Bouton « Fermer » sur mobile */}
-                    <button onClick={() => setMobileOpen(false)} className="lg:hidden text-slate-400 hover:text-white p-1" >
+                    <button onClick={() => setMobileOpen(false)} aria-label="Fermer le menu" className="lg:hidden text-slate-400 hover:text-white p-1" >
                         <XIcon size={20} />
                     </button>
                 </div>
@@ -59,30 +77,37 @@ const Sidebar = () => {
                                 {userName.charAt(0).toUpperCase()}
                             </span>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                             <p className="text-[13px] font-medium text-slate-200 truncate">{userName}</p>
-                            <p className="text-[11px] font-medium text-slate-500 truncate">{role === "ADMIN" ? "Administrateur" : "Salarié"}</p>
+                            <p className="text-[11px] font-medium text-slate-500 truncate">{role === "ADMIN" ? "Administrateur" : "Employé"}</p>
                         </div>
                     </div>
                 </div>
             )}
             {/* Intitulé de la section */}
-            <div>
+            <div className="px-5">
                 <p className="text-[15px] font-semibold py-2 uppercase tracking-[0.12em] text-slate-500">Navigation</p>
             </div>
             {/* Liste de navigation */}
             <div className="flex-1 px-3 space-y-0.5 overflow-y-auto">
-                {navItems.map((item) => {
-                    const isActive = pathname.startsWith(item.href)
-                    return (
-                        <Link key={item.name} to={item.href} className={`group flex items-center gap-3 px-3 py-3 rounded-md text-[13px] font-medium transition-all duration-150 relative ${isActive ? "bg-indigo-500/12 text-indigo-300" : "text-slate-300 hover:text-white hover:bg-white/4"} `}>
-                            {isActive && <div className="absolute left-0 top-0.5 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-indigo-500" />}
-                            <item.icon className={`w-[17px] h-[17px] shrink-0 ${isActive ? "text-indigo-300" : "text-slate-400 group-hover:text-slate-300"} `} />
-                            <span className="flex-1">{item.name}</span>
-                            {isActive && <ChevronRightIcon className="w-3.5 h-3.5 text-indigo-500/50" />}
-                        </Link>
-                    )
-                })}
+                {loading ? (
+                    <div className="px-3 py-3 flex items-center gap-2 text-slate-500">
+                        <Loader2 className="animate-spin w-4 h-4" />
+                        <span className="text-sm">Loading...</span>
+                    </div>
+                ) : (
+                    navItems.map((item) => {
+                        const isActive = pathname.startsWith(item.href)
+                        return (
+                            <Link key={item.name} to={item.href} className={`group flex items-center gap-3 px-3 py-3 rounded-md text-[13px] font-medium transition-all duration-150 relative ${isActive ? "bg-indigo-500/12 text-indigo-300" : "text-slate-300 hover:text-white hover:bg-white/4"} `}>
+                                {isActive && <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-indigo-500" />}
+                                <item.icon className={`w-[17px] h-[17px] shrink-0 ${isActive ? "text-indigo-300" : "text-slate-400 group-hover:text-slate-300"} `} />
+                                <span className="flex-1 truncate">{item.name}</span>
+                                {isActive && <ChevronRightIcon className="w-3.5 h-3.5 text-indigo-500/50" />}
+                            </Link>
+                        )
+                    })
+                )}
             </div>
             {/* Logout */}
             <div className="p-3 border-t border-white/6">
@@ -94,20 +119,58 @@ const Sidebar = () => {
         </>
     )
 
+
+    const railContent = (
+        <>
+            <div className="flex flex-col items-center gap-3 pt-4 pb-4 border-b border-white/6">
+                <button onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu" className="p-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 transition-colors">
+                    <MenuIcon size={20} />
+                </button>
+                <UserIcon className="text-white size-6" />
+            </div>
+            {userName && (
+                <div className="flex justify-center mt-4 mb-1" title={userName}>
+                    <div className="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center ring-1 ring-white/10">
+                        <span className="text-slate-400 text-xs font-semibold">{userName.charAt(0).toUpperCase()}</span>
+                    </div>
+                </div>
+            )}
+            <nav className="flex-1 flex flex-col items-center gap-1 mt-3 px-2 overflow-y-auto">
+                {navItems.map((item) => {
+                    const isActive = pathname.startsWith(item.href)
+                    return (
+                        <Link key={item.name} to={item.href} title={item.name} aria-label={item.name}
+                            className={`relative w-11 h-11 flex items-center justify-center rounded-md transition-all duration-150 ${isActive ? "bg-indigo-500/12 text-indigo-300" : "text-slate-400 hover:text-white hover:bg-white/4"}`}>
+                            {isActive && <div className="absolute -left-2 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-indigo-500" />}
+                            <item.icon className="w-[18px] h-[18px]" />
+                        </Link>
+                    )
+                })}
+            </nav>
+            <div className="p-2 border-t border-white/6 flex justify-center">
+                <button onClick={handleLogout} title="Se déconnecter" aria-label="Se déconnecter" className="w-11 h-11 flex items-center justify-center rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/8 transition-all duration-150">
+                    <LogOutIcon className="w-[18px] h-[18px]" />
+                </button>
+            </div>
+        </>
+    )
+
     return (
         <>
-            {/* Mobile hamburger button */}
-            <button onClick={() => setMobileOpen(true)} className="lg:hidden fixed top-4 left-4 z-50 p-2 bg-slate-900 text-white rounded-lg shadow-lg border border-white/10">
-                <MenuIcon size={20} />
-            </button>
-            {/* Mobile overlay */}
-            {mobileOpen && <div className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40" onClick={() => setMobileOpen(false)} />}
-            {/* Sidebar - desktop */}
+            {/* Sidebar - ordinateur (à partir de 1024 px) : version complète */}
             <aside className="hidden lg:flex flex-col h-full w-[260px] bg-linear-to-b from-slate-900 via-slate-900 to-slate-950 text-white shrink-0 border-r border-white/4">
                 {sidebarContent}
             </aside>
-            {/* Sidebar - mobile */}
-            <aside className={`lg:hidden fixed inset-y-0 left-0 w-72 bg-linear-to-b from-slate-900 via-slate-900 to-slate-950 text-white z-50 flex flex-col transform transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "translate-x-full"}`}>
+
+            {/* Sidebar - tablette et smartphone : rail d'icônes toujours à gauche */}
+            <aside className="lg:hidden flex flex-col h-full w-16 bg-linear-to-b from-slate-900 via-slate-900 to-slate-950 text-white shrink-0 border-r border-white/4">
+                {railContent}
+            </aside>
+
+            {/* Panneau déployé (tablette/smartphone) : fond assombri */}
+            {mobileOpen && <div className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40" onClick={() => setMobileOpen(false)} />}
+            {/* Panneau déployé : glisse depuis la gauche (la valeur précédente le faisait sortir par la droite) */}
+            <aside aria-hidden={!mobileOpen} className={`lg:hidden fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-linear-to-b from-slate-900 via-slate-900 to-slate-950 text-white z-50 flex flex-col transform transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "-translate-x-full invisible"}`}>
                 {sidebarContent}
             </aside>
         </>
