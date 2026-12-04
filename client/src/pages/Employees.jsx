@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { dummyEmployeeData, DEPARTMENTS } from "../assets/assets";
+import { DEPARTMENTS } from "../constants/departments";
 import { Plus, Search, X } from "lucide-react";
 import EmployeeCard from "../components/EmployeeCard";
 import EmployeeForm from "../components/EmployeeForm";
+import api from "../api/axios"
+import toast from "react-hot-toast"
 
 const Employees = () => {
   const [employees, setEmployees] = useState([]);
@@ -13,11 +15,16 @@ const Employees = () => {
   const [showCreateModal, setShowCreateModal] = useState(null)
 
   const fetchEmployees = useCallback(async () => {
-    setLoading(true)
-    setEmployees(dummyEmployeeData.filter((a) => (selectedDept ? a.department === selectedDept : a)))
-    setTimeout(() => {
-      setLoading(false)
-    }, 1000)
+    try {
+      const url = selectedDept ? `/employees?department=${encodeURIComponent(selectedDept)}` : "/employees";
+      const res = await api.get(url);
+      setEmployees(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.error("Impossible de récupérer la liste des employés", error)
+      toast.error(error.response?.data?.error || "Impossible de récupérer la liste des employés")
+    } finally {
+      setLoading(false);
+    }
   }, [selectedDept])
 
   useEffect(() => {
@@ -31,20 +38,20 @@ const Employees = () => {
       {/* ----------- En-tête ------- */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
         <div>
-          <h1 className=" page-title">Salariés</h1>
+          <h1 className=" page-title">Employés</h1>
           <p className="page-subtitle">Gérer les membres de votre équipe</p>
         </div>
         <button onClick={() => setShowCreateModal(true)} className="btn-primary flex items-center gap-2 w-full sm:w-auto justify-center">
-          <Plus size={16} /> Ajouter un salarié
+          <Plus size={16} /> Ajouter un employé
         </button>
       </div>
       {/* ------- Barre de recherche ----------- */}
       <div className="flex flex-col sm:flex-row gap-3 mb-6">
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4" />
-          <input className="w-full pl-10" placeholder="Search employees..." onChange={(e) => setSearch(e.target.value)} value={search} />
+          <input className="w-full pl-10" placeholder="Rechercher un employé..." onChange={(e) => setSearch(e.target.value)} value={search} />
         </div>
-        <select value={selectedDept} onChange={(e) => setSelectedDept(e.target.value)} className="max-w-40" >
+        <select value={selectedDept} onChange={(e) => setSelectedDept(e.target.value)} className="w-full sm:w-auto sm:max-w-48" >
           <option value="">Tous les départements</option>
           {DEPARTMENTS.map((deptName) => (
             <option key={deptName} value={deptName} >{deptName}</option>
@@ -67,21 +74,21 @@ const Employees = () => {
           }
         </div>
       )}
-      {/* Fenêtre contextuelle « Meilleur employé » */}
+      {/* Fenêtre contextuelle « Ajouter un employé » */}
       {showCreateModal && (
         <div className="fixed bg-black/40 backdrop-blur-sm inset-0 z-50 flex items-start justify-center p-4 overflow-y-auto" onClick={() => setShowCreateModal(false)}>
           <div className="fixed inset-0" />
           <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl my-8 animate-fade-in" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between p-6 pb-0">
+            <div className="flex items-center justify-between p-4 sm:p-6 pb-0">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">Ajouter un nouvel employé</h2>
                 <p className="text-sm text-slate-500 mt-0.5">Créer un compte utilisateur et un profil d'employé</p>
               </div>
-              <button onClick={() => setShowCreateModal(false)} className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600">
+              <button onClick={() => setShowCreateModal(false)} aria-label="Fermer" className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <EmployeeForm onSuccess={
                 () => {
                   setShowCreateModal(false);
@@ -91,20 +98,20 @@ const Employees = () => {
           </div>
         </div>
       )}
-      {/* Fenêtre contextuelle « Modifier un salarié » */}
+      {/* Fenêtre contextuelle « Modifier un employé » */}
       {editEmployee && (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-4 overflow-y-auto bg-black/40 backdrop-blur-sm" onClick={() => setEditEmployee(null)} >
           <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-3xl my-8 animate-fade-in" onClick={(e) => e.stopPropagation()} >
-            <div className="flex items-center justify-between p-6 pb-0">
+            <div className="flex items-center justify-between p-4 sm:p-6 pb-0">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">Edit Employee</h2>
-                <p className="text-sm text-slate-500 mt-0.5">Update employee details</p>
+                <h2 className="text-lg font-semibold text-slate-900">Modifier un employé</h2>
+                <p className="text-sm text-slate-500 mt-0.5">Mettre à jour les informations du employé</p>
               </div>
-              <button onClick={() => setEditEmployee(null)} className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600">
+              <button onClick={() => setEditEmployee(null)} aria-label="Fermer" className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <EmployeeForm initialData={editEmployee} onSuccess={
                 () => {
                   setEditEmployee(null);
