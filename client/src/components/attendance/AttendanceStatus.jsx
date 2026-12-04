@@ -1,15 +1,19 @@
 import { AlertCircleIcon, CalendarIcon, ClockIcon } from "lucide-react";
 
-const AttendanceStatus = ({history}) => {
+const AttendanceStatus = ({history, stats}) => {
 
-  const totalPresent = history.filter((h) => h.status === "PRESENT" || h.status === "LATE").length;
+  const totalPresent = stats?.joursPresents ??
+    history.filter((h) => h.status === "PRESENT" || h.status === "RETARD").length;
 
-  const totaLate = history.filter((h) => h.status === "LATE").length;
+  const totaLate = stats?.arriveesTardives ??
+    history.filter((h) => h.status === "RETARD").length;
+
+  const dureeMoyenne = stats?.dureeMoyenneFormatee ?? "--";
 
   const status = [
-    {label: "Days Present", value: totalPresent, icon: CalendarIcon},
-    {label: "Late Arrivals", value: totaLate ,icon: AlertCircleIcon},
-    {label: "Avg. Work Hrs", value: "8.5 Hrs" ,icon: ClockIcon},
+    {label: "Jours de présence", value: totalPresent, icon: CalendarIcon},
+    {label: "Arrivées tardives", value: totaLate ,icon: AlertCircleIcon},
+    {label: "Durée moyenne de travail", value: dureeMoyenne ,icon: ClockIcon},
   ];
 
   return (

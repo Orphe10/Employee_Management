@@ -1,5 +1,3 @@
-import { getDayTypeDisplay, getWorkingHoursDisplay } from "../../assets/assets"
-import { format } from "date-fns"
 const AttendanceHistory = ({ history }) => {
   return (
     <div className="card overflow-hidden">
@@ -12,41 +10,45 @@ const AttendanceHistory = ({ history }) => {
             <tr>
               <th className="px-6 py-4">Date</th>
               <th className="px-6 py-4">Enregistrement</th>
-              <th className="px-6 py-4">Voir</th>
+              <th className="px-6 py-4">Sortie</th>
               <th className="px-6 py-4">Horaires de travail</th>
-              <th className="px-6 py-4">Type de jour</th>
               <th className="px-6 py-4">Statut</th>
             </tr>
           </thead>
           <tbody>
             {history.length === 0 ? (
               <tr>
-                <td colSpan={6} className="text-center py-12 text-slate-400">Aucun résultat trouvé</td>
+                <td colSpan={5} className="text-center py-12 text-slate-400">Aucun résultat trouvé</td>
               </tr>
             ) : (
               history.map((record) => {
-                const dayType = getDayTypeDisplay(record);
                 return (
                   <tr key={record._id || record.id}>
                     <td className="px-6 py-4 font-medium text-slate-900">
-                      {format(new Date(record.date), "MMM dd, yyyy")}
+                      {record.dateFormatee}
                     </td>
                     <td className="px-6 py-4 font-medium text-slate-600">
-                      {record.checkIn ? format(new Date(record.checkIn), "hh:mm a") : "-"}
+                      {record.checkIn ? record.checkInFormate : "-"}
                     </td>
                     <td className="px-6 py-4 font-medium text-slate-600">
-                      {record.checkOut ? format(new Date(record.checkOut), "hh:mm a") : "-"}
+                      {record.checkOut ? record.checkOutFormate : "-"}
+                      {record.checkOut && record.departAutomatique && (
+                        <span className="ml-2 badge bg-slate-100 text-slate-600">Automatique</span>
+                      )}
                     </td>
                     <td className="px-6 py-4 font-medium text-slate-600">
-                      {getWorkingHoursDisplay(record)}
+                      {record.checkOut ? record.workingHoursFormate : "-"}
                     </td>
                     <td className="px-6 py-4">
-                      {dayType.label !== "-" ? <span className={`badge ${dayType.className}`}>{dayType.label}</span> : "-"}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`badge ${record.status === "PRESENT" ? "badge-success" : record.status === "LATE" ? "badge-warning" : "badge-danger"}`}>
-                        {record.status}
+                      <span className={`badge ${record.status === "PRESENT" ? "badge-success" : record.status === "RETARD" ? "badge-warning" : "badge-danger"}`}>
+                        {record.statusLibelle || record.status}
                       </span>
+                      {record.anomalie && (
+                        <div className="mt-1 text-xs text-slate-500">
+                          {record.anomalieLibelle || "Anomalie"}
+                          {record.regularise ? " (régularisé)" : ""}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )
