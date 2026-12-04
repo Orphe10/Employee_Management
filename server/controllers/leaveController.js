@@ -3,7 +3,12 @@ import Employee from "../models/Employee.js";
 // Casse exacte du fichier (sensible à la casse sous Linux) : LeaveApplication.js
 import LeaveApplication from "../models/LeaveApplication.js";
 // Adapter le chemin si votre fichier de formatage est ailleurs.
-import { formatDateCourte, getDebutJournee, normaliserJour } from "../utils/formatDate.js";
+import {
+    formatDateJourneeLongue,
+    formatPeriode,
+    getDebutJournee,
+    normaliserJour,
+} from "../utils/formatDate.js";
 
 // ---------------------------------------------------------------------------
 // Valeurs autorisées : lues directement dans le modèle pour rester synchronisées
@@ -12,6 +17,14 @@ import { formatDateCourte, getDebutJournee, normaliserJour } from "../utils/form
 const TYPES_CONGE = LeaveApplication.schema.path("type").enumValues;
 const STATUTS_CONGE = LeaveApplication.schema.path("status").enumValues;
 const STATUT_INITIAL = "EN ATTENTE";
+const STATUT_APPROUVE = "APPROUVÉ";
+
+// Libellés des types de congé (titres des cartes de la page Congés).
+const LIBELLES_TYPE = {
+    MALADIE: "Congé maladie",
+    EXCEPTIONNEL: "Congé exceptionnel",
+    ANNUEL: "Congé annuel",
+};
 
 // ---------------------------------------------------------------------------
 // Fonctions utilitaires internes
@@ -23,16 +36,40 @@ const estAdmin = (session) => session?.role === "ADMIN";
 /** Vrai si la chaîne est un ObjectId MongoDB valide (24 caractères hexadécimaux). */
 const estIdValide = (id) => typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
 
-/** Ajoute les dates formatées (français) en conservant les champs bruts. */
+/**
+ * Ajoute à chaque congé les champs prêts à afficher (champs bruts conservés) :
+ *   typeLibelle        "Congé maladie"
+ *   startDateFormatee  "27 mars 2026"
+ *   endDateFormatee    "29 mars 2026"
+ *   periodeFormatee    "27 mars - 29 mars 2026" selon les cas (colonne Dates)
+ * startDate et endDate sont des jours calendaires stockés à 00:00 UTC.
+ */
 const enrichirConge = (conge) => ({
     ...conge,
-    startDateFormatee: formatDateCourte(conge.startDate),
-    endDateFormatee: formatDateCourte(conge.endDate),
+    id: String(conge._id),
+    typeLibelle: LIBELLES_TYPE[conge.type] ?? conge.type,
+    startDateFormatee: formatDateJourneeLongue(conge.startDate),
+    endDateFormatee: formatDateJourneeLongue(conge.endDate),
+    periodeFormatee: formatPeriode(conge.startDate, conge.endDate),
 });
+
+/**
+ * Statistiques des cartes de la page Congés : nombre de demandes APPROUVÉES
+ * ("pris") par type, dans l'ordre de l'enum du modèle.
+ *   [{ type: "MALADIE", libelle: "Congé maladie", pris: 1 }, ...]
+ */
+const calculerStats = (leaves) =>
+    TYPES_CONGE.map((type) => ({
+        type,
+        libelle: LIBELLES_TYPE[type] ?? type,
+        pris: leaves.filter((l) => l.type === type && l.status === STATUT_APPROUVE).length,
+    }));
 
 // ---------------------------------------------------------------------------
 // Demande de congé
 // POST /api/leaves
+// Corps : { type: "MALADIE" | "EXCEPTIONNEL" | "ANNUEL", startDate: "AAAA-MM-JJ",
+//           endDate: "AAAA-MM-JJ", reason: "..." }
 // ---------------------------------------------------------------------------
 export const createLeave = async (req, res) => {
     try {
@@ -98,7 +135,8 @@ export const createLeave = async (req, res) => {
             console.error("Erreur Inngest (demande de congé conservée) :", inngestError);
         }
 
-        return res.json({ success: true, data: leave });
+        // Même forme que les éléments de la liste (champs bruts + champs formatés).
+        return res.json({ success: true, data: enrichirConge(leave.toObject()) });
     } catch (error) {
         if (error?.name === "ValidationError") {
             return res.status(400).json({ error: "Données de congé invalides" });
@@ -112,7 +150,8 @@ export const createLeave = async (req, res) => {
 // Liste des congés
 // GET /api/leaves
 // Admin : tous les congés (filtre optionnel ?status=)
-// Employé : uniquement ses propres congés
+// Employé : uniquement ses propres congés, avec les statistiques des cartes
+//           (stats : nombre de congés approuvés par type)
 // ---------------------------------------------------------------------------
 export const getLeaves = async (req, res) => {
     try {
@@ -133,12 +172,17 @@ export const getLeaves = async (req, res) => {
                 .sort({ createdAt: -1 })
                 .lean();
 
+            // `employee` : le salarié (objet) pour afficher son nom dans le tableau ;
+            // `employeeId` reste un identifiant en texte (même forme que les bulletins de paie).
             const data = leaves.map((l) => ({
                 ...enrichirConge(l),
-                id: l._id.toString(),
-                employee: l.employeeId?._id?.toString(),
+                employee: l.employeeId,
+                employeeId: l.employeeId?._id?.toString(),
             }));
-            return res.json({ data });
+            // Compteurs des cartes : congés APPROUVÉS par type, tous salariés confondus
+            // (indépendants du filtre ?status=).
+            const approuves = await LeaveApplication.find({ status: STATUT_APPROUVE }).select("type status").lean();
+            return res.json({ data, stats: calculerStats(approuves) });
         }
 
         const employee = await Employee.findOne({ userId: session.userId }).lean();
@@ -150,6 +194,7 @@ export const getLeaves = async (req, res) => {
 
         return res.json({
             data: leaves.map(enrichirConge),
+            stats: calculerStats(leaves),
             employee: { ...employee, id: employee._id.toString() },
         });
     } catch (error) {
