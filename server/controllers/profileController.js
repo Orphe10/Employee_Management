@@ -74,7 +74,6 @@ export const updateProfile = async (req, res) => {
         return res.json({ success: true });
     } catch (error) {
         console.error("Erreur mise à jour profil :", error);
-        // Correction : l'erreur était renvoyée avec le statut 200.
         return res.status(500).json({ error: "Échec de la mise à jour du profil" });
     }
 };

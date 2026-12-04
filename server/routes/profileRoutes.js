@@ -1,12 +1,10 @@
-import {Router} from "express";
-import { protect } from "../middleware/auth.js";
+import { Router } from "express";
 import { getProfile, updateProfile } from "../controllers/profileController.js";
-
-
+import { protect } from "../middleware/auth.js";
 
 const profileRouter = Router();
 
-profileRouter.get("/",protect, getProfile);
-profileRouter.post("/",protect, updateProfile);
+profileRouter.get("/", protect, getProfile);     // GET /api/profile
+profileRouter.put("/", protect, updateProfile);  // PUT /api/profile
 
 export default profileRouter;

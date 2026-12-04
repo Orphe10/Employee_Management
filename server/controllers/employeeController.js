@@ -3,7 +3,6 @@ import Employee from "../models/Employee.js";
 import User from "../models/User.js";
 import { DEPARTMENTS } from "../constants/departments.js";
 import { EMAIL_COLLATION, PASSWORD_MIN_LENGTH, SALT_ROUNDS } from "../constants/authConfig.js";
-
 import { formatDateJourneeLongue, formatMontant, normaliserJour } from "../utils/formatDate.js";
 
 // ---------------------------------------------------------------------------
@@ -215,10 +214,12 @@ export const createEmployee = async (req, res) => {
             return res.status(400).json({ error: "Cette adresse e-mail existe déjà" });
         }
         if (error.name === "ValidationError") {
-            return res.status(400).json({ error: "Données du salarié invalides" });
+            // Indique les champs en cause pour que le formulaire puisse afficher un message utile.
+            const champs = Object.keys(error.errors ?? {}).join(", ");
+            return res.status(400).json({ error: `Données de l'employé invalides${champs ? ` (${champs})` : ""}` });
         }
         console.error("Erreur création employé :", error);
-        return res.status(500).json({ error: "Échec de la création du salarié" });
+        return res.status(500).json({ error: "Échec de la création de l'employé" });
     }
 };
 
@@ -293,7 +294,7 @@ export const updateEmployee = async (req, res) => {
             }
             // Un salarié supprimé ne peut pas repasser ACTIVE (état incohérent : ACTIVE + supprimé).
             if (employee.isDeleted && body.employmentStatus === "ACTIVE") {
-                return res.status(409).json({ error: "Salarié supprimé : réactivation impossible" });
+                return res.status(409).json({ error: "Employé supprimé : réactivation impossible" });
             }
             employeeUpdate.employmentStatus = body.employmentStatus;
         }
@@ -343,7 +344,7 @@ export const updateEmployee = async (req, res) => {
             return res.status(400).json({ error: "Cette adresse e-mail existe déjà" });
         }
         if (error.name === "ValidationError") {
-            return res.status(400).json({ error: "Données du salarié invalides" });
+            return res.status(400).json({ error: "Données de l'employé invalides" });
         }
         console.error("Erreur mise à jour employé :", error);
         return res.status(500).json({ error: "Échec de la mise à jour des informations sur l'employé" });
@@ -363,13 +364,27 @@ export const deleteEmployee = async (req, res) => {
             return res.status(400).json({ error: "Identifiant d'employé invalide" });
         }
 
+        // Garde-fou : un administrateur ne peut pas supprimer son propre compte.
+        const cible = await Employee.findById(id).select("userId").lean();
+        if (cible?.userId && String(cible.userId) === String(req.session.userId)) {
+            return res.status(400).json({ error: "Vous ne pouvez pas supprimer votre propre compte" });
+        }
+
         const employee = await Employee.findByIdAndUpdate(
             id,
             { $set: { isDeleted: true, employmentStatus: "INACTIVE" } },
             { new: true, runValidators: true }
-        ).select("_id");
+        ).select("_id userId");
 
         if (!employee) return res.status(404).json({ error: "Employé introuvable" });
+
+        // Supprime aussi le compte de connexion : l'adresse e-mail redevient disponible
+        // (sinon « Cette adresse e-mail existe déjà » à la recréation) et l'ancien jeton
+        // du salarié cesse de fonctionner. La fiche (isDeleted) est conservée pour l'historique
+        // des présences, congés et bulletins.
+        if (employee.userId) {
+            await User.findByIdAndDelete(employee.userId);
+        }
 
         // Correction : la clé était "succes" (faute de frappe) alors que les autres réponses utilisent "success".
         return res.json({ success: true });

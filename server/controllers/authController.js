@@ -15,8 +15,6 @@ export const login = async (req, res) => {
     try {
         const { email: emailBrut, password, role_type } = req.body ?? {};
 
-        // Les valeurs doivent être des chaînes : empêche l'injection d'opérateurs Mongo
-        // (ex : { "email": { "$ne": null } }) et les erreurs de bcrypt.
         const email = typeof emailBrut === "string" ? emailBrut.trim() : "";
         if (!email || typeof password !== "string" || !password) {
             return res.status(400).json({ error: "Une adresse e-mail et un mot de passe sont obligatoires" });

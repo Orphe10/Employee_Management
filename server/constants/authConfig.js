@@ -1,6 +1,6 @@
-// Paramètres d'authentification partagés par le controller d'authentification,
-// le controller des employés, le middleware et le seed : une seule source de vérité.
-// ---------------------------------------------------------------------------
+//  Paramètres d'authentification partagés par le controller d'authentification,
+//  le controller des employés, le middleware et le seed : une seule source de vérité.
+
 
 // Longueur minimale d'un mot de passe (règle de changePassword, désormais appliquée partout).
 export const PASSWORD_MIN_LENGTH = 8;
