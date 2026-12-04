@@ -1,6 +1,5 @@
 import Employee from "../models/Employee.js";
 import Payslip from "../models/Payslip.js";
-// Adapter le chemin si votre fichier est ailleurs.
 import { enrichirPayslip } from "../utils/payslipPresentation.js";
 
 // ---------------------------------------------------------------------------
